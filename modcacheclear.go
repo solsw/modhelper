@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/solsw/oshelper"
 	"github.com/solsw/semver"
+	"golang.org/x/mod/module"
 )
 
 // ModCacheClear clears Go's [module cache].
@@ -201,16 +201,14 @@ func mapModPathOsPathsFromDir(root, dir string, m *map[tModPath][]tOsPath) error
 		// and do not descend into its source tree, which contains no further
 		// cached modules and would otherwise be walked file by file.
 		if strings.Contains(dirEntry.Name(), "@") {
-			goModPath := filepath.Join(innerDir, "go.mod")
-			goModExists, err := oshelper.FileExists(goModPath)
+			rel, err := filepath.Rel(root, innerDir)
 			if err != nil {
 				return err
 			}
-			if goModExists {
-				if mp, err := ModulePathFromGoMod(goModPath); err == nil {
-					modPath := tModPath(mp)
-					(*m)[modPath] = append((*m)[modPath], tOsPath(innerDir))
-				}
+			escapedPath, _, _ := strings.Cut(filepath.ToSlash(rel), "@")
+			if path, err := module.UnescapePath(escapedPath); err == nil {
+				modPath := tModPath(path)
+				(*m)[modPath] = append((*m)[modPath], tOsPath(innerDir))
 			}
 			continue
 		}

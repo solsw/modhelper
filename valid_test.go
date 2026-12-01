@@ -45,6 +45,8 @@ func Test_validPathElem(t *testing.T) {
 			args:    args{pathElem: "qwerty"},
 			wantErr: false,
 		},
+		{name: "digit followed by letters after tilde", args: args{pathElem: "lib~1beta"}},
+		{name: "last tilde has numeric suffix", args: args{pathElem: "lib~beta~12.ext"}, wantErr: true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

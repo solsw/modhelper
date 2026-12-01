@@ -31,12 +31,10 @@ func validPathElem(pathElem string) error {
 		return errors.New("path element prefix must not be a reserved file name on Windows: " + prefix)
 	}
 	// The element prefix up to the first dot must not end with a tilde followed by one or more digits (like EXAMPL~1.COM).
-	_, after, found := strings.Cut(prefix, "~")
-	if found {
-		for _, r := range after {
-			if '0' <= r && r <= '9' {
-				return errors.New("path element prefix must not end with a tilde followed by one or more digits: " + prefix)
-			}
+	if i := strings.LastIndexByte(prefix, '~'); i >= 0 {
+		suffix := prefix[i+1:]
+		if suffix != "" && strings.Trim(suffix, "0123456789") == "" {
+			return errors.New("path element prefix must not end with a tilde followed by one or more digits: " + prefix)
 		}
 	}
 	return nil

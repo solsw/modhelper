@@ -272,6 +272,38 @@ func Test_modCacheClearPrim(t *testing.T) {
 	})
 }
 
+func TestModCacheClearUsesCachedIdentity(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GOMODCACHE", root)
+	original := mkVersion(t, root, "example.com/orig", "v1.0.0")
+	fork := mkVersion(t, root, "example.com/!fork", "v1.1.0")
+	if err := os.WriteFile(filepath.Join(fork, "go.mod"), []byte("module example.com/orig\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := ModCacheClear(`^example\.com/orig$`, 1, false, false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertKept(t, original, fork)
+	if err := ModCacheClear(`^example\.com/Fork$`, 0, true, false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertGone(t, fork)
+	assertKept(t, original)
+}
+
+func TestModCacheClearLegacyModule(t *testing.T) {
+	root := t.TempDir()
+	t.Setenv("GOMODCACHE", root)
+	legacy := filepath.Join(root, "example.com", "legacy@v2.0.0+incompatible")
+	if err := os.MkdirAll(legacy, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ModCacheClear("", 0, true, false, false, nil); err != nil {
+		t.Fatal(err)
+	}
+	assertGone(t, legacy)
+}
+
 func loadModules(t *testing.T, modDir string) []tModCacheModule {
 	t.Helper()
 	m := make(map[tModPath][]tOsPath)

@@ -1,52 +1,32 @@
 package modhelper
 
 import (
-	"bufio"
-	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
-	"runtime"
-	"strconv"
 	"strings"
 
 	"github.com/solsw/oshelper"
 	"github.com/solsw/semver"
+	"golang.org/x/mod/modfile"
+	"golang.org/x/mod/module"
 )
 
 // ModuleCache returns the [module cache] directory.
 //
 // [module cache]: https://go.dev/ref/mod#module-cache
 func ModuleCache() (string, error) {
-	// https://stackoverflow.com/questions/52126923/where-is-the-module-cache-in-golang
-	var modCache string
-	if goModCache := os.Getenv("GOMODCACHE"); goModCache != "" {
-		modCache = goModCache
-	} else if goPath := os.Getenv("GOPATH"); goPath != "" {
-		goPaths := strings.SplitN(goPath, string(filepath.ListSeparator), 2)
-		modCache = filepath.Join(goPaths[0], "pkg", "mod")
-	} else {
-		// GOPATH is unset, so Go defaults it to $HOME/go (%USERPROFILE%\go on
-		// Windows) on every platform.
-		var home string
-		// Under sudo on Linux, HOME may point at root rather than the invoking
-		// user, so prefer that user's home explicitly.
-		if runtime.GOOS == "linux" {
-			if sudoUser := os.Getenv("SUDO_USER"); sudoUser != "" {
-				home = filepath.Join("/home", sudoUser)
-			}
-		}
-		if home == "" {
-			h, err := os.UserHomeDir()
-			if err != nil {
-				return "", err
-			}
-			home = h
-		}
-		modCache = filepath.Join(home, "go", "pkg", "mod")
-	}
+	modCache := os.Getenv("GOMODCACHE")
 	if modCache == "" {
-		return "", errors.New("no module cache directory")
+		out, err := exec.Command("go", "env", "GOMODCACHE").Output()
+		if err != nil {
+			return "", fmt.Errorf("go env GOMODCACHE: %w", err)
+		}
+		modCache = strings.TrimSuffix(strings.TrimSuffix(string(out), "\n"), "\r")
+	}
+	if !filepath.IsAbs(modCache) {
+		return modCache, fmt.Errorf("module cache directory must be absolute: %q", modCache)
 	}
 	modCacheExists, err := oshelper.DirExists(modCache)
 	if err != nil {
@@ -63,38 +43,33 @@ func ModuleCache() (string, error) {
 // [module path]: https://go.dev/ref/mod#module-path
 // [go.mod]: https://go.dev/ref/mod#go-mod-file
 func ModulePathFromGoMod(gomod string) (string, error) {
-	f, err := os.Open(gomod)
+	data, err := os.ReadFile(gomod)
 	if err != nil {
 		return "", err
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
-	for sc.Scan() {
-		var mod, modPath string
-		_, er1 := fmt.Sscan(sc.Text(), &mod, &modPath)
-		if er1 == nil {
-			if mod != "module" {
-				continue
-			}
-			// A quoted module path is unquoted; anything else (including an
-			// unquote failure) is used verbatim.
-			if unquoted, er2 := strconv.Unquote(modPath); er2 == nil {
-				modPath = unquoted
-			}
-			return modPath, ValidModulePath(modPath)
-		}
-	}
-	if err := sc.Err(); err != nil {
+	f, err := modfile.ParseLax(gomod, data, nil)
+	if err != nil {
 		return "", err
 	}
-	return "", errors.New("no module path in '" + gomod + "'")
+	if f.Module == nil {
+		return "", fmt.Errorf("no module path in %q", gomod)
+	}
+	path := f.Module.Mod.Path
+	return path, ValidModulePath(path)
 }
 
 // SemVerFromDirPath extracts [semver.SemVer] from the directory path.
 func SemVerFromDirPath(dirPath string) (semver.SemVer, error) {
-	_, after, found := strings.Cut(dirPath, "@v")
-	if !found {
+	_, version, found := strings.Cut(filepath.Base(dirPath), "@")
+	if !found || !strings.HasPrefix(version, "v") {
 		return semver.SemVer{}, fmt.Errorf("no SemVer in directory path '%s'", dirPath)
 	}
-	return semver.Parse(after)
+	if strings.Contains(version, "!") {
+		var err error
+		version, err = module.UnescapeVersion(version)
+		if err != nil {
+			return semver.SemVer{}, err
+		}
+	}
+	return semver.Parse(version[1:])
 }
